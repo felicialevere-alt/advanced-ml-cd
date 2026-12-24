@@ -1,0 +1,55 @@
+name: Build and test sentiment API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download model and tokenizer
+        shell: bash
+        run: |
+          mkdir -p models
+          source_url="https://huggingface.co/Xenova/twitter-roberta-base-sentiment-latest/resolve/main"
+          curl -fsSL --retry 3 "$source_url/onnx/model_quantized.onnx" -o models/model.onnx
+          curl -fsSL --retry 3 "$source_url/tokenizer.json" -o models/tokenizer.json
+          curl -fsSL --retry 3 "$source_url/config.json" -o models/config.json
+
+      - name: Build Docker image
+        run: docker build -t advanced-ml-cd:ci .
+
+      - name: Start container and wait for the API
+        shell: bash
+        run: |
+          docker run -d --name sentiment-ci -p 127.0.0.1:5006:8000 advanced-ml-cd:ci
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 \
+            http://127.0.0.1:5006/health
+
+      - name: Run functional, invalid-input, and performance tests
+        shell: bash
+        run: python3 test_api.py 2>&1 | tee test-results.txt
+
+      - name: Save tested Docker image
+        shell: bash
+        run: docker save advanced-ml-cd:ci | gzip > advanced-ml-cd.tar.gz
+
+      - name: Upload tested image and test results
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-ml-cd
+          path: |
+            advanced-ml-cd.tar.gz
+            test-results.txt
+          retention-days: 14
+
+      - name: Show container logs if a step fails
+        if: ${{ failure() }}
+        run: docker logs sentiment-ci
