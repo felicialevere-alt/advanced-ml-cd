@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           docker run -d --name sentiment-ci -p 127.0.0.1:5006:8000 advanced-ml-cd:ci
-          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 \
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --max-time 5 --retry-delay 2 \
             http://127.0.0.1:5006/health
 
       - name: Run functional, invalid-input, and performance tests
@@ -53,3 +53,4 @@ jobs:
       - name: Show container logs if a step fails
         if: ${{ failure() }}
         run: docker logs sentiment-ci
+
